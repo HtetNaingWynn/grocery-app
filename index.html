@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Family Grocery List</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root { --primary: #2ecc71; --bg: #f8f9fa; --card: #ffffff; --text: #2c3e50; --danger: #e74c3c; }
+        body { font-family: -apple-system, sans-serif; background-color: var(--bg); color: var(--text); margin: 0; display: flex; justify-content: center; padding: 20px; }
+        .container { width: 100%; max-width: 450px; background: var(--card); padding: 1.5rem; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.08); }
+        h1 { text-align: center; color: var(--primary); margin-top: 0; font-size: 1.5rem; }
+        .input-group { display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px; border-bottom: 2px solid #f0f0f0; padding-bottom: 20px; }
+        .row { display: flex; gap: 8px; }
+        input { padding: 12px; border: 1px solid #ddd; border-radius: 10px; font-size: 16px; outline: none; width: 100%; box-sizing: border-box; }
+        button { background-color: var(--primary); color: white; border: none; padding: 12px; border-radius: 10px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+        button:active { transform: scale(0.98); }
+        ul { list-style: none; padding: 0; }
+        li { border-bottom: 1px solid #f8f8f8; padding: 12px 0; display: flex; justify-content: space-between; align-items: center; }
+        .item-info { display: flex; align-items: center; gap: 12px; flex: 1; }
+        .item-text-wrapper { display: flex; flex-direction: column; }
+        .item-name { font-weight: 600; font-size: 1.05rem; }
+        .item-meta { font-size: 0.85rem; color: #7f8c8d; }
+        .qty-badge { background: #e8f5e9; color: #2e7d32; padding: 2px 6px; border-radius: 4px; font-weight: bold; margin-right: 5px; }
+        .checked .item-name, .checked .item-meta { text-decoration: line-through; color: #bdc3c7; }
+        .delete-btn { background: none; color: #ddd; border: none; cursor: pointer; font-size: 1.2rem; padding: 5px; }
+        .delete-btn:hover { color: var(--danger); }
+        #login-form, #app-content { display: none; }
+        .logout-link { display: block; text-align: center; font-size: 0.8rem; color: #999; margin-top: 20px; text-decoration: none; }
+        input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--primary); cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="login-form">
+        <h1>👪 Family Login</h1>
+        <div class="input-group">
+            <input type="email" id="email" placeholder="Email">
+            <input type="password" id="password" placeholder="Password">
+            <button onclick="handleLogin()">Login</button>
+        </div>
+    </div>
+
+    <div id="app-content">
+        <h1>🛒 Family Grocery List</h1>
+        <div class="input-group">
+            <input type="text" id="item-input" placeholder="What do we need?">
+            <div class="row">
+                <input type="text" id="qty-input" placeholder="Qty (e.g. 2L, 1 pack)">
+                <input type="text" id="note-input" placeholder="Note (optional)">
+            </div>
+            <button onclick="addItem()">Add to List</button>
+        </div>
+        <ul id="grocery-list"></ul>
+        <a href="#" class="logout-link" onclick="handleLogout()">Logout</a>
+    </div>
+</div>
+
+<script>
+    const _supabase = supabase.createClient('https://jesojhovurpydccyphlp.supabase.co', 'sb_publishable_k3TsXR5wSB35stfXM_t2cQ_syDBAtCi');
+
+    async function checkUser() {
+        const { data: { session } } = await _supabase.auth.getSession();
+        if (session) showApp(); else showLogin();
+    }
+
+    function showLogin() { document.getElementById('login-form').style.display = 'block'; document.getElementById('app-content').style.display = 'none'; }
+    function showApp() { document.getElementById('login-form').style.display = 'none'; document.getElementById('app-content').style.display = 'block'; fetchItems(); }
+
+    async function handleLogin() {
+        const email = document.getElementById('email').value;
+        const password = document.getElementById('password').value;
+        const { error } = await _supabase.auth.signInWithPassword({ email, password });
+        if (error) alert(error.message); else showApp();
+    }
+
+    async function handleLogout() { await _supabase.auth.signOut(); showLogin(); }
+
+    async function fetchItems() {
+        const { data, error } = await _supabase
+            .from('grocery_items')
+            .select('*')
+            .order('"isChecked"', { ascending: true })
+            .order('created_at', { ascending: false });
+        if (!error) render(data);
+    }
+
+    async function addItem() {
+        const name = document.getElementById('item-input').value;
+        const quantity = document.getElementById('qty-input').value;
+        const note = document.getElementById('note-input').value;
+        if (!name) return;
+
+        await _supabase.from('grocery_items').insert([{ name, quantity, note, "isChecked": false }]);
+        document.getElementById('item-input').value = '';
+        document.getElementById('qty-input').value = '';
+        document.getElementById('note-input').value = '';
+        fetchItems();
+    }
+
+    async function toggleItem(id, currentStatus) {
+        await _supabase.from('grocery_items').update({ "isChecked": !currentStatus }).eq('id', id);
+        fetchItems();
+    }
+
+    async function deleteItem(id) {
+        await _supabase.from('grocery_items').delete().eq('id', id);
+        fetchItems();
+    }
+
+    function render(items) {
+        const listEl = document.getElementById('grocery-list');
+        listEl.innerHTML = '';
+        items.forEach(item => {
+            const li = document.createElement('li');
+            if (item.isChecked) li.className = 'checked';
+            li.innerHTML = `
+                <div class="item-info">
+                    <input type="checkbox" ${item.isChecked ? 'checked' : ''} onclick="toggleItem('${item.id}', ${item.isChecked})">
+                    <div class="item-text-wrapper">
+                        <span class="item-name">${item.name}</span>
+                        <div class="item-meta">
+                            ${item.quantity ? `<span class="qty-badge">${item.quantity}</span>` : ''}
+                            ${item.note || ''}
+                        </div>
+                    </div>
+                </div>
+                <button class="delete-btn" onclick="deleteItem('${item.id}')">✕</button>
+            `;
+            listEl.appendChild(li);
+        });
+    }
+
+    checkUser();
+</script>
+</body>
+</html>
